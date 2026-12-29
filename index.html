@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FX Syndicate | Gold M30 Strategy Lab</title>
+<style>
+:root{--bg:#0b1118;--panel:#121c27;--panel2:#172331;--line:#283849;--txt:#e8eef5;--muted:#9fb0c2;--green:#38d39f;--red:#ff6b78;--gold:#e8bb58;--blue:#74b9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:22px 18px;background:linear-gradient(130deg,#142a34,#101824);border-bottom:1px solid var(--line)}
+h1{font-size:21px;margin:0 0 6px;letter-spacing:.3px}header p{margin:0;color:var(--muted);font-size:13px}
+main{max-width:1000px;margin:auto;padding:14px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:16px}
+h2{font-size:16px;margin:0 0 13px}label{display:block;color:var(--muted);font-size:12px;margin:8px 0 5px}
+input,select,button{width:100%;padding:11px;background:#0c1520;color:var(--txt);border:1px solid #33485b;border-radius:9px;font-size:14px}
+button{background:#1c5e56;border:0;font-weight:700;cursor:pointer;margin-top:10px}
+button.secondary{background:#263646}button:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.wide{grid-column:1/-1}
+.small{font-size:12px;color:var(--muted);line-height:1.5}
+.status{padding:10px;border-radius:9px;background:#0b1520;color:var(--muted);font-size:13px;margin-top:10px;white-space:pre-wrap}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.metric{background:var(--panel2);padding:12px;border-radius:10px;border:1px solid var(--line)}
+.metric span{display:block;font-size:11px;color:var(--muted)}.metric strong{display:block;font-size:19px;margin-top:5px;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:12px;min-width:650px}th,td{padding:9px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--muted);font-weight:600}
+.scroll{overflow:auto}canvas{width:100%;height:210px;background:#0c1520;border-radius:10px}
+.warn{border-left:3px solid var(--gold);padding:10px;background:#241f14;color:#f0d99b;font-size:12px;line-height:1.5}
+@media(min-width:700px){main{grid-template-columns:1fr 1fr}.full{grid-column:1/-1}.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header><h1>FX SYNDICATE · GOLD M30 STRATEGY LAB</h1><p>Local browser backtest prototype · Your CSV stays in this browser tab</p></header>
+<main>
+<section class="card full">
+<h2>1 · Load historical CSV</h2>
+<label>Select Dukascopy XAUUSD M30 CSV</label><input id="file" type="file" accept=".csv,text/csv">
+<div class="small">Expected fields: Date/Time and Open, High, Low, Close. CSV is processed locally in this page; no upload to a server.</div>
+<div id="dataStatus" class="status">No data loaded yet.</div>
+</section>
+<section class="card">
+<h2>2 · Strategy & risk settings</h2>
+<div class="grid">
+<div><label>Consecutive trend candles</label><input id="streak" type="number" min="2" value="6"></div>
+<div><label>Risk per trade (%)</label><input id="risk" type="number" min=".1" max="20" step=".1" value="5"></div>
+<div><label>Starting balance ($)</label><input id="capital" type="number" value="100" min="1"></div>
+<div><label>Reward / risk</label><input id="rr" type="number" value="1.5" min=".1" step=".1"></div>
+<div><label>SL buffer (Gold price $)</label><input id="buffer" type="number" value="1" min="0" step=".1"></div>
+<div><label>Spread (price units)</label><input id="spread" type="number" value="0.30" min="0" step=".01"></div>
+<div><label>Slippage per side (price units)</label><input id="slip" type="number" value="0.10" min="0" step=".01"></div>
+<div><label>Contract size (units per lot)</label><input id="contract" type="number" value="100" min=".01"></div>
+<div><label>Commission ($ per lot per side)</label><input id="comm" type="number" value="0" min="0" step=".01"></div>
+</div>
+<label>Direction</label><select id="direction"><option value="both">Long & Short</option><option value="long">Long only</option><option value="short">Short only</option></select>
+<label>Zone / signal model</label><select id="model"><option value="break">Retest zone, then candle closes beyond zone; next bar entry</option><option value="touch">Retest zone, then directional candle; next bar entry (less strict)</option></select>
+<div class="small">Zone = high–low of the first counter candle after the streak. One latest zone is active; first retest is tracked. This is an explicit prototype assumption, not a fully confirmed interpretation.</div>
+<button id="run" disabled>Run backtest</button>
+<div id="runStatus" class="status">Load CSV to enable the test.</div>
+</section>
+<section class="card">
+<h2>3 · Results overview</h2>
+<div id="metrics" class="metrics"><div class="metric"><span>Status</span><strong>Awaiting run</strong></div></div>
+<div class="warn" style="margin-top:12px">Educational research only. Results depend on the assumed zone rules, timestamp convention, costs, contract multiplier, and bar-level execution. This is not Vantage broker-verified.</div>
+</section>
+<section class="card full">
+<h2>Equity curve (closed-trade balance)</h2><canvas id="equity" width="900" height="260"></canvas><div id="chartNote" class="small">Run a test to plot equity.</div>
+</section>
+<section class="card full">
+<h2>Trade log</h2><div class="scroll"><table id="trades"><thead><tr><th>#</th><th>Side</th><th>Signal time</th><th>Entry</th><th>SL</th><th>TP</th><th>Exit time</th><th>Exit</th><th>Net P&L</th><th>R</th><th>Exit reason</th></tr></thead><tbody></tbody></table></div>
+<button id="export" class="secondary" disabled>Download trade log CSV</button>
+</section>
+<section class="card full">
+<h2>Method / limitations</h2>
+<ul class="small">
+<li>Signal is detected on a completed M30 candle; entry is at the next candle open with modeled spread/slippage.</li>
+<li>Zone forms after at least N consecutive same-color candles, followed by a counter-color candle; its high/low is the zone.</li>
+<li>Price must revisit/intersect the zone. Confirmation is the next directional candle, either close beyond zone (strict model) or simply directional (looser model). First qualifying retest only.</li>
+<li>SL beyond the opposite zone edge plus buffer; TP uses selected R multiple. Risk-based sizing uses stop distance × contract size, but margin/leverage and lot-step limits are not modeled.</li>
+<li>If SL and TP are both touched in the same M30 bar, SL is assumed first (conservative). Gaps are filled at bar open where adverse to stop/target.</li>
+<li>Only one position at a time. New zones replace old zones. No partial exits, trailing stop, session filter, or Vantage-specific tick execution.</li>
+<li>Check Dukascopy timestamps are UTC and confirm Vantage contract size, spread, commission, and symbol specification before relying on results.</li>
+</ul>
+</section>
+</main>
+<script>
+let bars=[],trades=[],equity=[];
+const $=id=>document.getElementById(id);
+function parseCSV(text){
+ let lines=text.replace(/^\\uFEFF/,'').trim().split(/\\r?\\n/); if(lines.length<3)throw Error("CSV looks empty.");
+ let delim=lines[0].includes(';')?';':','; let headers=lines[0].split(delim).map(x=>x.trim().replace(/^"|"$/g,'').toLowerCase());
+ const idx=key=>headers.findIndex(h=>h===key||h.includes(key));
+ let ti=idx('date');if(ti<0)ti=idx('time');if(ti<0)ti=idx('timestamp');
+ let oi=idx('open'),hi=idx('high'),li=idx('low'),ci=idx('close');
+ if([ti,oi,hi,li,ci].some(i=>i<0))throw Error("Could not identify Date/Time and OHLC columns. Headers: "+headers.join(", "));
+ let out=[];
+ for(let line of lines.slice(1)){if(!line.trim())continue;let a=line.split(delim).map(x=>x.trim().replace(/^"|"$/g,''));let dt=a[ti],d=new Date(dt);
+ if(isNaN(d.getTime())){let n=Number(dt);if(Number.isFinite(n))d=new Date(n>1e12?n:n*1000)}
+ let vals=[oi,hi,li,ci].map(i=>Number(a[i]));
+ if(!isNaN(d.getTime())&&vals.every(Number.isFinite)){let [o,h,l,c]=vals;if(h>=Math.max(o,c,l)&&l<=Math.min(o,c,h))out.push({t:d,o,h,l,c})}
+ }
+ out.sort((a,b)=>a.t-b.t);let unique=[];for(let b of out){if(!unique.length||unique[unique.length-1].t.getTime()!==b.t.getTime())unique.push(b)}
+ return unique;
+}
+$('file').addEventListener('change',async e=>{try{let f=e.target.files[0];if(!f)return;bars=parseCSV(await f.text());$('dataStatus').textContent=`Loaded ${bars.length.toLocaleString()} valid OHLC bars\\nFirst: ${bars[0].t.toISOString()}\\nLast: ${bars.at(-1).t.toISOString()}\\nDuplicate timestamps removed: ${bars.length}`;$('run').disabled=bars.length<1000;$('runStatus').textContent="CSV ready. Check settings, then run."; }catch(err){$('dataStatus').textContent="CSV error: "+err.message;$('run').disabled=true}});
+function runTest(){
+ trades=[];equity=[];let bal=+$('capital').value,initial=bal,riskPct=+$('risk').value/100,rr=+$('rr').value,buf=+$('buffer').value,spread=+$('spread').value,slip=+$('slip').value,contract=+$('contract').value,comm=+$('comm').value,streakNeed=+$('streak').value,dir=$('direction').value,model=$('model').value;
+ if([bal,riskPct,rr,contract,streakNeed].some(v=>!Number.isFinite(v)||v<=0))throw Error("Check settings: values must be positive.");
+ let streak=0,lastDir=0,zone=null,pos=null,zoneTouched=false;
+ for(let i=1;i<bars.length;i++){
+ let b=bars[i],p=bars[i-1],color=b.c>b.o?1:b.c<b.o?-1:0;
+ // manage open position using current bar
+ if(pos){
+  let exit=null,reason="",sl=pos.sl,tp=pos.tp;
+  if(pos.side===1){if(b.o<=sl){exit=b.o;reason="Gap SL"}else if(b.o>=tp){exit=b.o;reason="Gap TP"}else{let hitSL=b.l<=sl,hitTP=b.h>=tp;if(hitSL){exit=sl;reason="SL (SL-first)"}else if(hitTP){exit=tp;reason="TP"}}}
+  else{if(b.o>=sl){exit=b.o;reason="Gap SL"}else if(b.o<=tp){exit=b.o;reason="Gap TP"}else{let hitSL=b.h>=sl,hitTP=b.l<=tp;if(hitSL){exit=sl;reason="SL (SL-first)"}else if(hitTP){exit=tp;reason="TP"}}}
+  if(exit!==null){let exitPx=exit+(pos.side===1?-spread/2:spread/2)+(pos.side===1?-slip:slip);let gross=(exitPx-pos.entry)*pos.side*pos.qty*contract;let cost=comm*pos.qty*2;let net=gross-cost;bal+=net;trades.push({...pos,exitTime:b.t,exit:exitPx,net,r:net/pos.riskCash,reason,balance:bal});equity.push(bal);pos=null;}
+ }
+ // detect streak and new counter candle zone
+ if(color!==0){if(color===lastDir)streak++;else{streak=1;lastDir=color}}
+ if(zone && !zoneTouched && b.h>=zone.low && b.l<=zone.high && i>zone.created){zoneTouched=true;zone.touchIndex=i}
+ if(!pos&&zone&&zoneTouched&&i>zone.touchIndex){
+  let confirm=color===zone.dir;
+  let beyond=zone.dir===1?b.c>zone.high:b.c<zone.low;
+  let ok=model==="break"?(confirm&&beyond):confirm;
+  let allowed=dir==="both"||(dir==="long"&&zone.dir===1)||(dir==="short"&&zone.dir===-1);
+  if(ok&&allowed){
+   let next=bars[i+1];if(next){let side=zone.dir,entry=next.o+(side===1?spread/2:-spread/2)+(side===1?slip:-slip);let sl=side===1?zone.low-buf:zone.high+buf;let dist=Math.abs(entry-sl);if(dist>0){let riskCash=bal*riskPct,qty=riskCash/(dist*contract),tp=entry+side*dist*rr;pos={side,entry,sl,tp,qty,riskCash,signalTime:b.t,entryTime:next.t,zoneHigh:zone.high,zoneLow:zone.low};zone=null;zoneTouched=false;}}
+  }
+ }
+ // create zone after completed counter candle when prior run met threshold
+ if(color!==0&&i>=1){let priorColor=p.c>p.o?1:p.c<p.o?-1:0; if(color!==0&&priorColor!==0&&color!==priorColor){
+  let run=0;for(let j=i-1;j>=0;j--){let cc=bars[j].c>bars[j].o?1:bars[j].c<bars[j].o?-1:0;if(cc!==priorColor)break;run++}
+  if(run>=streakNeed){zone={high:b.h,low:b.l,dir:priorColor,created:i};zoneTouched=false;}
+ }}
+ }
+ if(pos){trades.push({...pos,exitTime:bars.at(-1).t,exit:bars.at(-1).c,net:0,r:0,reason:"Open at data end (not realized)",balance:bal,open:true})}
+ render();
+}
+function render(){
+ let wins=trades.filter(t=>!t.open&&t.net>0).length,losses=trades.filter(t=>!t.open&&t.net<=0).length,closed=trades.filter(t=>!t.open),net=closed.reduce((s,t)=>s+t.net,0),grossWin=closed.filter(t=>t.net>0).reduce((s,t)=>s+t.net,0),grossLoss=Math.abs(closed.filter(t=>t.net<0).reduce((s,t)=>s+t.net,0)),pf=grossLoss?grossWin/grossLoss:null,wr=closed.length?wins/closed.length*100:0,exp=closed.length?net/closed.length:0,maxDD=0,peak=+$('capital').value,dd=0;
+ let curve=[peak];for(let t of closed){peak=Math.max(peak,t.balance);dd=(peak-t.balance)/peak*100;maxDD=Math.max(maxDD,dd);curve.push(t.balance)}
+ let m=[["Closed trades",closed.length],["Win rate",wr.toFixed(1)+"%"],["Net P&L","$"+net.toFixed(2)],["Ending balance","$"+(+$('capital').value+net).toFixed(2)],["Profit factor",pf===null?"—":pf.toFixed(2)],["Expectancy / trade","$"+exp.toFixed(2)],["Max trade-close DD",maxDD.toFixed(1)+"%"],["Wins / Losses",wins+" / "+losses]];
+ $('metrics').innerHTML=m.map(([a,b])=>`<div class="metric"><span>${a}</span><strong>${b}</strong></div>`).join("");
+ $('runStatus').textContent=`Finished. ${closed.length} closed trades; ${trades.filter(t=>t.open).length} open at end. Check the trade log and assumptions.`;
+ $('chartNote').textContent=`Closed-trade curve · Initial capital $${$('capital').value} · Open final position, if any, is not marked to market.`;
+ let tb=$('trades').querySelector('tbody');tb.innerHTML=trades.map((t,i)=>`<tr><td>${i+1}</td><td>${t.side===1?"LONG":"SHORT"}</td><td>${t.signalTime.toISOString()}</td><td>${t.entry.toFixed(2)}</td><td>${t.sl.toFixed(2)}</td><td>${t.tp.toFixed(2)}</td><td>${t.exitTime.toISOString()}</td><td>${t.exit.toFixed(2)}</td><td>${t.net.toFixed(2)}</td><td>${t.r.toFixed(2)}</td><td>${t.reason}</td></tr>`).join("");
+ draw(curve);$('export').disabled=!trades.length;
+}
+function draw(arr){let c=$('equity'),ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle="#253646";for(let y=25;y<h;y+=50){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}if(arr.length<2)return;let min=Math.min(...arr),max=Math.max(...arr);if(max===min)max=min+1;ctx.strokeStyle="#38d39f";ctx.lineWidth=3;ctx.beginPath();arr.forEach((v,i)=>{let x=i/(arr.length-1)*w,y=h-12-(v-min)/(max-min)*(h-30);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}
+$('run').onclick=()=>{try{runTest()}catch(e){$('runStatus').textContent="Test error: "+e.message}};
+$('export').onclick=()=>{let cols=["side","signalTime","entryTime","entry","sl","tp","exitTime","exit","qty","net","r","reason","balance"];let rows=trades.map(t=>cols.map(c=>String(c==="side"?(t.side===1?"LONG":"SHORT"):t[c]??"").replace(/"/g,'""')));let csv=cols.join(",")+"\n"+rows.map(r=>r.map(v=>`"${v}"`).join(",")).join("\n");let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="XAUUSD_M30_strategy_trades.csv";a.click();URL.revokeObjectURL(a.href)};
+</script>
+</body></html>
